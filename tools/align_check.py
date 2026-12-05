@@ -9,8 +9,8 @@ import glob, os, numpy as np, soundfile as sf, librosa
 from scipy.signal import correlate
 
 SR, HOP = 44100, 128
-EXP = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
-REF = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_vocals.wav"
+EXP = os.environ.get("AU_EXPORT_DIR", "au_project/export")
+REF = os.environ.get("REF_VOCALS", "input/ref_vocals.wav")
 VOICES = ["honoka", "kotori", "umi", "otoya-tsuka", "cecil-ai", "camus-toya"]
 LAB = {"honoka":"果♀","kotori":"鸟♀","umi":"海♀",
        "otoya-tsuka":"果♂","cecil-ai":"鸟♂","camus-toya":"海♂"}

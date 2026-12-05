@@ -11,13 +11,13 @@ Two safeguards against the usual autotune failure modes:
   smoothly between notes — vibrato, portamento and attack shape survive intact.
 STRENGTH < 1 deliberately leaves a few cents of human variation.
 """
-import glob, json, numpy as np, soundfile as sf, librosa
+import glob, json, os, numpy as np, soundfile as sf, librosa
 import parselmouth
 from parselmouth.praat import call
 
 SR, HOP = 44100, 512
-RAW = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
-TUN = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出_tuned2"
+RAW = os.environ.get("AU_EXPORT_DIR", "au_project/export")
+TUN = os.environ.get("AU_TUNED_DIR", "au_project/export_tuned")
 TARGET = (168.8, 174.7)
 FMIN, FMAX = 75, 500
 MINDUR, MINOFF, MAXOFF, STRENGTH, RAMP = 0.15, 20.0, 50.0, 0.85, 0.08
@@ -103,7 +103,7 @@ def grid_err(f):
     return np.abs((k - np.round(k))*100)
 print(f"\n离半音格 |偏差| 中位: {np.median(grid_err(f0)):.0f} → {np.median(grid_err(f1)):.0f} ct")
 
-P = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/pitch_data.json"
+P = os.environ.get("PITCH_JSON", "au_project/pitch_data.json")
 d = json.load(open(P, encoding="utf-8"))
 for dd in range(-2, 3):
     k = f"umi-male|{168+dd}"

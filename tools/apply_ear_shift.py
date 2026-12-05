@@ -12,8 +12,8 @@ import parselmouth
 from parselmouth.praat import call
 
 SR = 44100
-RAW = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
-TUN = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出_tuned2"
+RAW = os.environ.get("AU_EXPORT_DIR", "au_project/export")
+TUN = os.environ.get("AU_TUNED_DIR", "au_project/export_tuned")
 SHIFT, FMIN, FMAX = -60, 75, 500
 TARGET = (15.0, 17.3)
 
@@ -61,7 +61,7 @@ ah = med_f0(tun_p, 9.3, 11.0)
 uh = med_f0(None, 15.2, 17.2, from_arr=y.mean(1))
 print(f"  鸟♂ Ah {ah:.1f}Hz | Uh {uh:.1f}Hz -> gap {1200*np.log2(uh/ah):+.0f} ct (was +30)")
 
-P = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/pitch_data.json"
+P = os.environ.get("PITCH_JSON", "au_project/pitch_data.json")
 d = json.load(open(P, encoding="utf-8"))
 for dd in range(-2, 3):
     k = f"kotori-male|{15+dd}"

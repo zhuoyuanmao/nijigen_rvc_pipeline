@@ -12,9 +12,9 @@ import parselmouth
 from parselmouth.praat import call
 
 SR, HOP = 44100, 512
-EXP = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
-OUT = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出_tuned2"
-REF = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_vocals_6seiyuu.wav"
+EXP = os.environ.get("AU_EXPORT_DIR", "au_project/export")
+OUT = os.environ.get("AU_TUNED_DIR", "au_project/export_tuned")
+REF = os.environ.get("REF_VOCALS", "input/ref_vocals_6seiyuu.wav")
 VOICES = {"honoka":("honoka",100,700), "kotori":("kotori",100,700), "umi":("umi",100,700),
           "honoka-male":("otoya-tsuka",75,500), "kotori-male":("cecil-ai",75,500),
           "umi-male":("camus-toya",75,500)}

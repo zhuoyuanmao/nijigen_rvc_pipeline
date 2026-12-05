@@ -122,7 +122,7 @@ def main() -> int:
     reb.mkdir(parents=True, exist_ok=True)
     med_p = reb / "kotori_MEDIAN.wav"
     sf.write(str(med_p), y.astype(np.float32), sr)
-    # breath mute (Kevin's honoka choice); keep a with-breath version too
+    # breath mute (matching honoka recipe); keep a with-breath version too
     from importlib import import_module
     sys.path.insert(0, str(CHAR))
     print(f"-> {med_p}")

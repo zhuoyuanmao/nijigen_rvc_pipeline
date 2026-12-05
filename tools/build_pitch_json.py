@@ -1,11 +1,10 @@
 """Merge the pitch diagnostic + correction logs into one JSON the table generator
 reads, keyed by (voice, start-second). Parses the printed tables so the data in
 MIX_TABLE always matches what was actually measured/applied."""
-import json, re, sys
+import json, os, re, sys
 from pathlib import Path
-TASKS = Path("/mnt/c/Users/kevin/AppData/Local/Temp/claude/c--Users-kevin-ai-sing-by-ai/5135e3f3-7fe4-43b1-b058-d5c229f65a8e/tasks")
-DIAG = TASKS/"b21plu59a.output"          # trustworthy diagnostic
-CORR_LOG = Path("/tmp/correct.log")      # correction run
+DIAG = Path(os.environ.get("PITCH_DIAG_LOG", "/tmp/diag.log"))        # diagnostic log
+CORR_LOG = Path(os.environ.get("PITCH_CORR_LOG", "/tmp/correct.log")) # correction log
 out = {}
 
 def tsec(m, s): return int(m)*60 + float(s)
@@ -35,7 +34,7 @@ if CORR_LOG.exists():
             k = f"{v}|{int(t)}"
             out.setdefault(k, {})["shift"] = int(m.group(5).replace(" ", ""))
 
-P = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/pitch_data.json"
+P = os.environ.get("PITCH_JSON", "au_project/pitch_data.json")
 json.dump(out, open(P, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 n_dev = sum(1 for v in out.values() if "dev" in v)
 n_use = sum(1 for v in out.values() if v.get("usable"))

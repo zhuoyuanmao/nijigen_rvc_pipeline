@@ -10,15 +10,16 @@
    - key check: median F0 on two solo passages vs the old reference
 -> Desktop/AI翻唱/tokyo_summer_vocals_6seiyuu.wav  (+ aligned full mix)
 """
-import glob, numpy as np, soundfile as sf, librosa
+import glob, os, numpy as np, soundfile as sf, librosa
 from scipy.signal import correlate
 from pathlib import Path
 
 SR, HOP = 44100, 128
-TMP = "/mnt/c/Users/kevin/AppData/Local/Temp/claude/c--Users-kevin-ai-sing-by-ai/5135e3f3-7fe4-43b1-b058-d5c229f65a8e/scratchpad/sixtmp"
-OLD_REF = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_vocals.wav"
-OUT_V = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_vocals_6seiyuu.wav"
-OUT_M = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_6seiyuu_mix.wav"
+TMP = os.environ.get("SIX_TMP_DIR", "/tmp/sixtmp")
+OLD_REF = os.environ.get("OLD_REF_VOCALS", "input/ref_vocals.wav")
+ORIG_MIX = os.environ.get("ORIG_SONG_MIX", "input/orig_mix.wav")
+OUT_V = os.environ.get("OUT_REF_VOCALS", "input/ref_vocals_6seiyuu.wav")
+OUT_M = os.environ.get("OUT_REF_MIX", "input/ref_6seiyuu_mix.wav")
 
 print("=== 1. gated blend of 3 separations ===", flush=True)
 paths = sorted(glob.glob(f"{TMP}/six_v*.wav")) or \
@@ -41,7 +42,7 @@ print(f"  blended {n/SR:.2f}s, gate loud {float((gate>0.5).mean()):.0%}", flush=
 
 print("=== 2. align to project timeline (transport judged on the BGM, not on singers) ===", flush=True)
 old, _ = librosa.load(OLD_REF, sr=SR, mono=True)
-orig, _ = librosa.load("/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer.wav", sr=SR, mono=True)
+orig, _ = librosa.load(ORIG_MIX, sr=SR, mono=True)
 newm = voc.mean(1)
 newmix = sf.read(f"{TMP}/six_mix.wav", always_2d=True)[0].mean(1).astype(np.float32)[:n]
 def env(x): return np.abs(x[:len(x)//HOP*HOP].reshape(-1, HOP)).max(1)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# kotori v2 TRAIN — TITAN pretrain, 200ep/se20 (Kevin adopted TITAN after honoka).
+# kotori v2 TRAIN — TITAN pretrain, 200ep/se20 (adopted TITAN after honoka A/B).
 # Single run (no baseline A/B). Config/filelist come from v2_prep_all.
 # ALWAYS confirm 'loaded pretrained ... All keys matched'. Run detached.
 set -e

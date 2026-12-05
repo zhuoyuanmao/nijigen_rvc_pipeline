@@ -1,12 +1,13 @@
 #!/bin/bash
 set -e
-SP=/mnt/c/Users/kevin/AppData/Local/Temp/claude/c--Users-kevin-ai-sing-by-ai/5135e3f3-7fe4-43b1-b058-d5c229f65a8e/scratchpad
-PY=/mnt/c/Users/kevin/ai_sing_by_ai/ja_tts_explore/.venv/bin/python
-TUN=/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出_tuned2
-J=/mnt/c/Users/kevin/ai_sing_by_ai/ja_tts_explore/tokyo_summer_session
-D=/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au
-F=/mnt/c/Users/kevin/ai_sing_by_ai/nijigen_rvc_pipeline/MIX_TABLE.md
-V=v18
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SP="${SCRATCH_DIR:-/tmp/mix_scratch}"
+PY="${PYTHON_BIN:-python3}"
+D="${AU_PROJECT_DIR:-au_project}"
+TUN="${AU_TUNED_DIR:-$D/export_tuned}"
+J="${SONG_OUTPUT_DIR:-output}"
+F="$REPO_DIR/MIX_TABLE.md"
+V="${MIX_VERSION:-v18}"
 
 echo "########## 1. 对新导出重跑诊断 (参照: 六声优版) ##########"
 $PY -u "$SP/pitch_diag_v16.py" > /tmp/diag_v17.log 2>&1

@@ -3,11 +3,12 @@ Replicates the mix chain's analysis stages and reports, for each sung phrase:
 start/end, singer(s), voices-in-unison, static gain, phrase gain, net gain,
 pan position, unison scale, and whether male humanization was engaged.
 -> scratchpad/line_table.md (+ .csv)"""
-import glob, numpy as np, soundfile as sf, librosa
+import glob, os, numpy as np, soundfile as sf, librosa
+from pathlib import Path
 from scipy.signal import butter, sosfilt, lfilter
 
 SR = 44100
-D = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
+D = os.environ.get("AU_EXPORT_DIR", "au_project/export")
 VOICES = ["honoka", "kotori", "umi", "otoya-tsuka", "cecil-ai", "camus-toya"]
 LABEL = {"honoka": "honoka", "kotori": "kotori", "umi": "umi",
          "otoya-tsuka": "honoka-male", "cecil-ai": "kotori-male", "camus-toya": "umi-male"}
@@ -60,7 +61,7 @@ def lyric(lab, t0):
 
 # pitch diagnostic + correction, keyed "voice|startsecond" (built by build_pitch_json.py)
 import json as _json, os as _os
-_PJ = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/pitch_data.json"
+_PJ = os.environ.get("PITCH_JSON", "au_project/pitch_data.json")
 PITCH = _json.load(open(_PJ, encoding="utf-8")) if _os.path.exists(_PJ) else {}
 def pitch_of(lab, t0):
     for d in (0, -1, 1):
@@ -270,7 +271,7 @@ for i,r in enumerate(rows,1):
     csv.append(f"{i},{r['t0']:.2f},{r['t1']:.2f},{r['t1']-r['t0']:.2f},{g},{s},\"{ly}\",{r['voice']},"
                f"{pr.get('dev','')},{pr.get('shift','')},{r['raw']:.1f},"
                f"{r['sg']:.1f},{r['pg']:.1f},{r['net']:.1f},{r['n']:.2f},{r['pan_s']:.2f},{r['pan_p']:.2f},{r['scale']:.1f},{r['hum']:.2f}")
-R="/mnt/c/Users/kevin/ai_sing_by_ai/nijigen_rvc_pipeline/"
+R = str(Path(__file__).resolve().parent.parent) + "/"
 open(R+"MIX_TABLE.md","w",encoding="utf-8").write(HEAD + "\n".join(md) + "\n")
 open(R+"tools/line_table.csv","w",encoding="utf-8").write("\n".join(csv) + "\n")
 print(f"{len(rows)} phrases -> MIX_TABLE.md / tools/line_table.csv")

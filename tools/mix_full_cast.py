@@ -9,14 +9,14 @@ Bus: warmth/presence EQ + glue + TRUE-STEREO decorrelated reverb.
 BGM: gentle sidechain duck (-1.2dB when vocals active).
 Master: LUFS -12 -> limiter -> 4x-oversampled true-peak <= -1.0 dBTP.
 """
-import glob, numpy as np, soundfile as sf, librosa
+import glob, os, numpy as np, soundfile as sf, librosa
 from scipy.signal import butter, sosfilt, fftconvolve, lfilter, resample_poly
 from scipy.ndimage import maximum_filter1d
 import pyloudnorm as pyln
 
 SR = 44100
-D = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/导出"
-OUT = "/mnt/c/Users/kevin/ai_sing_by_ai/ja_tts_explore/tokyo_summer_session/tokyo-summer-session_lovelive-cover_v5.wav"
+D = os.environ.get("AU_EXPORT_DIR", "au_project/export")
+OUT = os.environ.get("MIX_OUT", "output/full_cast_mix.wav")
 VOICES = ["honoka", "kotori", "umi", "otoya-tsuka", "cecil-ai", "camus-toya"]
 BASE_PAN = {"honoka": -0.22, "kotori": 0.0, "umi": +0.22,
             "otoya-tsuka": -0.22, "cecil-ai": 0.0, "camus-toya": +0.22}

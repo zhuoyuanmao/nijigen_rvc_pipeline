@@ -3,8 +3,8 @@
 - add the 2:09.4 umi-male dialogue line (dev -80 -> curve corrected, ~+70)
 - 0:55.9 umi-male stays uncorrected + flagged ear-vetoed (correction lost the A/B)
 """
-import json
-P = "/mnt/c/Users/kevin/Desktop/tokyo_summer_session_au/pitch_data.json"
+import json, os
+P = os.environ.get("PITCH_JSON", "au_project/pitch_data.json")
 d = json.load(open(P, encoding="utf-8"))
 n = 0
 for k, v in d.items():

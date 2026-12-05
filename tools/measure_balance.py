@@ -3,13 +3,13 @@
 Same measurement that found the 4.1 dB error: vocal bus vs BGM bus for ours (exact,
 they are kept separate until the sum), LS-rescaled complementary stems for the
 original, both loudness-aligned so only the internal balance is compared."""
-import glob, numpy as np, soundfile as sf, pyloudnorm as pyln
+import glob, os, numpy as np, soundfile as sf, pyloudnorm as pyln
 
 SR = 44100
-SP = "/mnt/c/Users/kevin/AppData/Local/Temp/claude/c--Users-kevin-ai-sing-by-ai/5135e3f3-7fe4-43b1-b058-d5c229f65a8e/scratchpad"
+SP = os.environ.get("SCRATCH_DIR", "/tmp/mix_scratch")
 WORK = SP + "/sixtmp"
-REFMIX = "/mnt/c/Users/kevin/Desktop/AI翻唱/tokyo_summer_6seiyuu_mix.wav"
-J = "/mnt/c/Users/kevin/ai_sing_by_ai/ja_tts_explore/tokyo_summer_session/"
+REFMIX = os.environ.get("REF_MIX", "input/ref_6seiyuu_mix.wav")
+J = os.environ.get("SONG_OUTPUT_DIR", "output").rstrip("/") + "/"
 mono = lambda p: sf.read(p, always_2d=True)[0].mean(1).astype(np.float64)
 rms = lambda x: float(np.sqrt(np.mean(x**2))+1e-12)
 
