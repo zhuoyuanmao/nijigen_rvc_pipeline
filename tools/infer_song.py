@@ -160,8 +160,10 @@ def select_checkpoints(workspace: Path, rvc_dir: Path, spec: VoiceSpec) -> list[
 
 def declip_and_headroom(y: np.ndarray, sr: int) -> np.ndarray:
     """Repair short flat-top clipping (<1ms) and ensure -3 dBFS headroom (METHODOLOGY §11.4)."""
-    clipped = np.abs(y) >= 0.999
-    if np.any(clipped):
+    pk = float(np.max(np.abs(y)))
+    ceil_thr = max(0.999, 0.999 * pk)
+    clipped = np.abs(y) >= ceil_thr
+    if pk >= 0.999 and np.any(clipped):
         max_run = max(1, int(0.001 * sr))
         y = y.copy()
         idx = np.flatnonzero(clipped)
@@ -171,7 +173,7 @@ def declip_and_headroom(y: np.ndarray, sr: int) -> np.ndarray:
                 ctx = np.r_[run[0] - 2, run[0] - 1, run[-1] + 1, run[-1] + 2]
                 cs = scipy.interpolate.CubicSpline(ctx, y[ctx])
                 y[run] = cs(run)
-    pk = float(np.max(np.abs(y)))
+        pk = float(np.max(np.abs(y)))
     target_pk = 10 ** (-3.0 / 20.0)
     if pk > target_pk:
         y = y * (target_pk / pk)
