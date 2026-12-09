@@ -1,9 +1,9 @@
 # nijigen_rvc_pipeline — 动漫角色 RVC 翻唱生产线
 
 用 RVC v2 声音转换，把一首日语歌翻唱成**动漫角色音色**的成品。
-当前项目：《東京サマーセッション》（男女对唱）的 **6 音色翻唱**（3 男 + 3 女）。
-每个音色有整曲 solo（`{male,female}_full_covers/`），成品是**逐句选角（cast）版**——
-每句歌词派给一个音色，副歌段三男齐唱 / 六人齐唱。
+当前已完成两首 HoneyWorks 男女群像六人翻唱（3 男 + 3 女逐句选角 cast 版）：
+- **《東京サマーセッション》**（2026-08 定稿，`227.9s` / 62 乐句）
+- **《東京ウインターセッション》**（2026-12 定稿，`256.96s` / 68 行选角 / 154 切片，升级为**亚毫秒自动多特征对齐 + `.sesx` 工程直出 + 真三遍男声齐唱 + K 加权解耦混音**）
 
 本机 RTX 3090 (WSL Ubuntu, `.venv` torch 2.5.1+cu121)，全流程本地跑。
 
@@ -14,7 +14,9 @@
 | 你要做什么 | 看哪个 |
 |---|---|
 | **训练/推理任意音色的完整流程与配方** | **[METHODOLOGY.md](METHODOLOGY.md)** ← 单一真相源 |
-| **看成品每句谁唱、混音怎么处理的** | **[MIX_TABLE.md](MIX_TABLE.md)** ← 逐句参数表 |
+| **看《夏日》每句谁唱、混音怎么处理的** | **[MIX_TABLE.md](MIX_TABLE.md)** ← 《夏日》逐句参数表 |
+| **看《冬日》自动毫秒对齐与首轮盲听修订报告** | **[reports/tokyo_winter/](reports/tokyo_winter/)** ← 《冬日》对齐与修订全记录 |
+| 通用整曲/补录 RVC 推理与亚毫秒对齐 `.sesx` 生成 | `tools/infer_song.py` · `tools/align_and_sesx.py` |
 | 某个音色的特有细节（语料、音域、成品） | `characters/<name>/KNOWHOW.md` |
 | 新歌/新音色开工前检查源音域是否 OOD | `tools/verify_source_f0.py` |
 | 看长任务日志（分离/训练，去 tqdm 乱码） | `tools/watch_log.sh` |
@@ -37,7 +39,8 @@ nijigen_rvc_pipeline/
 │   ├── output/<song>/      推理中间产物 + 成品 (stage5_rebuilt/)
 │   ├── v2_step*.sh         训练流程脚本 (setup/prep/train/deploy)
 │   └── _*.py               语料重制/打分/推理/重建脚本
-├── tools/                  跨音色通用工具 (verify_source_f0, watch_log)
+├── tools/                  跨音色通用工具 (infer_song, align_and_sesx, verify_source_f0, mix_full_cast, pitch_correct)
+├── reports/<song>/         各曲目自动对齐、核查与盲听反馈修订报告
 ├── models_cache/           分离器 ONNX 权重
 └── Retrieval-based-Voice-Conversion-WebUI/   RVC 源码 (第三方)
 ```
