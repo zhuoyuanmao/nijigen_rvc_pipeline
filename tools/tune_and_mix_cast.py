@@ -446,8 +446,12 @@ def mix_cast_v23(
             g_db += trims[vk] + contour_db.get(id(c), 0.0)
 
             t_mid = 0.5 * (s0 + s1) / SR
-            if vk in ("otoya", "cecil", "camus") and ((68.0 <= t_mid <= 75.6) or (156.0 <= t_mid <= 163.5)):
-                g_db += 1.2
+            if vk in ("otoya", "cecil", "camus"):
+                if 68.0 <= t_mid <= 75.6:
+                    g_db += 0.8
+                elif 156.0 <= t_mid <= 163.5:
+                    # R2-05: avoid double-boosting C2 belted solos on top of contour_db & soften 2.5kHz bite
+                    seg = _peaking(seg[:, None], 2500.0, -1.6, Q=0.85)[:, 0]
 
             if "合いの手" in c["label"]:
                 back_buf[s0:s1] += seg * (10.0 ** ((g_db - 4.2) / 20.0))
