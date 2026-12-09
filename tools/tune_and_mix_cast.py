@@ -170,15 +170,85 @@ def run_psola_tuning(
         if int(np.sum(anchors)) < (10 if dur < 1.6 else 15):
             continue
 
-        idx_grid = np.arange(len(ts_local))
-        curve = np.interp(idx_grid, idx_grid[anchors], dev_all[anchors])
+        # Note-segmented, early-transition-guarded, monotonic no-overshoot PSOLA curve (v2.4):
+        # Prevents wide cross-note smoothing from smearing adjacent flat/sharp notes across scale
+        # steps or misinterpreting slight singer/reference note-transition timing offsets.
         sm_frames = 39 if is_rapid_gliss else 55
-        kern = np.hanning(sm_frames)
-        kern /= kern.sum()
-        curve_sm = np.convolve(np.pad(curve, sm_frames // 2, mode="edge"), kern, mode="valid")
         cap_c = 125.0 if is_rapid_gliss else 85.0
         strength = 0.94 if is_rapid_gliss else 0.88
-        corr_c = np.clip(-strength * curve_sm, -cap_c, cap_c)
+
+        n_f = len(ts_local)
+        note_corr = np.full(n_f, np.nan, dtype=np.float64)
+        seg_starts = [0]
+        for i_f in range(1, n_f):
+            f_prev, f_cur = f0_ref_interp[i_f - 1], f0_ref_interp[i_f]
+            if (f_prev <= 0) != (f_cur <= 0):
+                seg_starts.append(i_f)
+            elif f_prev > 0 and f_cur > 0 and abs(1200.0 * np.log2(f_cur / f_prev)) > 45.0:
+                seg_starts.append(i_f)
+        seg_starts.append(n_f)
+
+        for s_i in range(len(seg_starts) - 1):
+            a_f, b_f = seg_starts[s_i], seg_starts[s_i + 1]
+            if f0_ref_interp[a_f] <= 0:
+                continue
+            has_next_voiced = (b_f < n_f) and (f0_ref_interp[min(n_f - 1, b_f)] > 0)
+            er_l = 12 if s_i == 0 or f0_ref_interp[max(0, a_f - 1)] <= 0 else 6
+            er_r = 11 if has_next_voiced else 3
+            ia_f = min(b_f, a_f + er_l) if (b_f - a_f) > (er_l + er_r + 4) else a_f
+            ib_f = max(ia_f, b_f - er_r) if (b_f - a_f) > (er_l + er_r + 4) else b_f
+            if (b_f - a_f) < 5 and not is_rapid_gliss:
+                continue
+            core_valid = np.where(valid_mask[ia_f:ib_f])[0] + ia_f
+            loc_valid = core_valid if len(core_valid) >= 4 else (np.where(valid_mask[a_f:b_f])[0] + a_f)
+            if len(loc_valid) < (2 if is_rapid_gliss else 4):
+                continue
+            note_med = float(np.median(dev_all[loc_valid]))
+            if len(loc_valid) >= 4 and abs(note_med) < 18.0 and not is_rapid_gliss:
+                note_corr[a_f:b_f] = 0.0
+                continue
+            loc_grid = np.arange(ia_f, ib_f) if len(core_valid) >= 4 else np.arange(a_f, b_f)
+            if len(loc_grid) == 0:
+                continue
+            loc_curve = np.interp(loc_grid, loc_valid, dev_all[loc_valid])
+            w_len = min(sm_frames, max(3, len(loc_grid) // 2 * 2 + 1))
+            if w_len >= 5:
+                k_loc = np.hanning(w_len)
+                k_loc /= k_loc.sum()
+                loc_sm = np.convolve(np.pad(loc_curve, w_len // 2, mode="edge"), k_loc, mode="valid")[: len(loc_grid)]
+            else:
+                loc_sm = loc_curve
+            c_raw = np.clip(-strength * loc_sm, -cap_c, cap_c)
+            if note_med < 0:
+                c_raw = np.clip(c_raw, 0.0, cap_c)
+                for j_loc in loc_valid:
+                    if ia_f <= j_loc < ib_f and dev_all[j_loc] > 5.0:
+                        c_raw[j_loc - loc_grid[0]] = 0.0
+            elif note_med > 0:
+                c_raw = np.clip(c_raw, -cap_c, 0.0)
+                for j_loc in loc_valid:
+                    if ia_f <= j_loc < ib_f and dev_all[j_loc] < -5.0:
+                        c_raw[j_loc - loc_grid[0]] = 0.0
+            note_corr[loc_grid[0] : loc_grid[-1] + 1] = c_raw
+            if has_next_voiced and ib_f < b_f:
+                f_cur_med = float(np.median(f0_ref_interp[ia_f:ib_f])) if ib_f > ia_f else f0_ref_interp[a_f]
+                nb_end = min(n_f, b_f + 12)
+                vf_nxt = f0_ref_interp[b_f:nb_end]
+                vf_nxt = vf_nxt[vf_nxt > 0]
+                if len(vf_nxt) > 0 and f_cur_med > 0:
+                    f_nxt_med = float(np.median(vf_nxt))
+                    for j_tr in range(ib_f, b_f):
+                        if f0_seg[j_tr] > 0 and abs(1200.0 * np.log2(f0_seg[j_tr] / f_nxt_med)) < abs(1200.0 * np.log2(f0_seg[j_tr] / f_cur_med)):
+                            note_corr[j_tr] = 0.0
+
+        fin_idx = np.where(np.isfinite(note_corr))[0]
+        if len(fin_idx) < 5:
+            continue
+        idx_grid = np.arange(n_f)
+        corr_interp = np.interp(idx_grid, fin_idx, note_corr[fin_idx])
+        k_trans = np.hanning(7)
+        k_trans /= k_trans.sum()
+        corr_c = np.convolve(np.pad(corr_interp, 3, mode="edge"), k_trans, mode="valid").astype(np.float64)
 
         shifted = psola_shift_curve(seg, ts_local, corr_c, fmin, fmax)
         kk = min(len(shifted), len(seg))
