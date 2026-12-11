@@ -222,21 +222,28 @@ def _env_lag(target: np.ndarray, t0: int, ours: np.ndarray, max_ms: int) -> tupl
     return best, bc
 
 
-def _f0_lag(target: np.ndarray, t0: int, ours: np.ndarray, male: bool, max_ms: int) -> float | None:
-    lo, hi = (75.0, 330.0) if male else (170.0, 800.0)
+def _f0_lag(
+    target: np.ndarray, t0: int, ours: np.ndarray, male: bool, max_ms: int, target_male: bool | None = None
+) -> float | None:
+    """F0-contour lag of `ours` vs `target`. `male` sets the pitch range for `ours`; `target_male`
+    (default = `male`) sets it for the target, so a male duet voice can be compared against its
+    female partner (octave-folded difference keeps the comparison octave-invariant)."""
+    rng = lambda is_m: (75.0, 330.0) if is_m else (170.0, 800.0)
+    t_male = male if target_male is None else target_male
     pad = max_ms / 1000.0 + 0.03
     a0 = max(0, int(t0 - pad * SR))
 
-    def f0_log2(y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def f0_log2(y: np.ndarray, is_m: bool) -> tuple[np.ndarray, np.ndarray]:
+        lo, hi = rng(is_m)
         p = parselmouth.Sound(y.astype(np.float64), float(SR)).to_pitch_ac(
             time_step=0.01, pitch_floor=lo, pitch_ceiling=hi
         )
         f = p.selected_array["frequency"]
         return p.xs(), np.where(f > 0, np.log2(np.maximum(f, 1.0)), np.nan)
 
-    tr, lr = f0_log2(target[a0 : int(t0 + len(ours) + pad * SR)])
+    tr, lr = f0_log2(target[a0 : int(t0 + len(ours) + pad * SR)], t_male)
     tr = tr + a0 / SR
-    ts, ls = f0_log2(ours)
+    ts, ls = f0_log2(ours, male)
     ts = ts + t0 / SR
     errs: list[tuple[float, float]] = []
     for lag in np.arange(-max_ms, max_ms + 1, 10) / 1000.0:
@@ -267,6 +274,7 @@ def refine_clip(
     min_gap_s: float,
     min_shift_ms: float,
     use_f0_required: bool,
+    target_male: bool | None = None,
 ) -> list[dict]:
     """Split clip at verified internal silences (`<= -43 dB`) and shift drifted sub-phrases."""
     clip_y = conf_cache[c["file_44k"]][c["src_in"] : c["src_out"]]
@@ -282,7 +290,9 @@ def refine_clip(
             shifts.append(0.0)
             continue
         el, ec = _env_lag(target, t0, seg, 90)
-        fl = _f0_lag(target, t0, seg, male, 90)
+        fl = _f0_lag(target, t0, seg, male, 90, target_male)
+        if fl is not None and abs(fl) >= 80.0:
+            fl = None  # an F0 lag pinned at the search edge is not an estimate; never let it veto
         if fl is None:
             ok = (not use_f0_required) and len(seg) >= int(0.45 * SR) and ec >= 0.78 and abs(el) >= min_shift_ms
             est = el
@@ -291,6 +301,8 @@ def refine_clip(
             ok = ec >= min_ec and abs(el) >= min_shift_ms and abs(el - fl) <= 35.0 and abs(fl) >= min_shift_ms * 0.6
             est = 0.5 * (el + fl)
         sh = float(np.clip(-est, -70.0, 70.0)) if ok else 0.0
+        if abs(el) >= 80.0:
+            sh = 0.0  # envelope lag pinned at the +-90 ms search edge is not a usable estimate
         if sh < 0 and k > 0:
             sh = max(sh, -gaps[k])
         if sh > 0 and k < len(pts) - 2:
@@ -385,7 +397,7 @@ def refine_plan_clips(
             and min(c["dst_end"], d["dst_end"]) - max(c["dst_start"], d["dst_start"]) > 0.5 * (c["dst_end"] - c["dst_start"])
         ]
         if vk != anc and grp and (c["dst_end"] - c["dst_start"]) >= int(1.5 * SR):
-            nxt.extend(refine_clip(c, conf_cache, rendered_all[anc], not is_f, 0.08, 30.0, False))
+            nxt.extend(refine_clip(c, conf_cache, rendered_all[anc], not is_f, 0.05, 30.0, False))
             continue
         # v2.5 (R3-01 / R3-02): For 2-voice spoken/sung duets (`合`) where neither umi nor otoya is the
         # active anchor (e.g. `kotori + cecil`), lock the male duet voice to its female duet partner
@@ -399,7 +411,7 @@ def refine_plan_clips(
                 and min(c["dst_end"], d["dst_end"]) - max(c["dst_start"], d["dst_start"]) > 0.4 * (c["dst_end"] - c["dst_start"])
             ]
             if p_grp:
-                nxt.extend(refine_clip(c, conf_cache, rendered_all[p_fem], True, 0.03, 20.0, False))
+                nxt.extend(refine_clip(c, conf_cache, rendered_all[p_fem], True, 0.03, 20.0, False, target_male=False))
                 continue
         nxt.append(c)
     resolve_same_voice_overlaps(nxt)

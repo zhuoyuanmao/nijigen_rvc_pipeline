@@ -59,6 +59,16 @@ DEFAULT_CHAR_TRIM_DB = {
     "camus": +1.0,
 }
 
+# Song-specific mix presets (tokyo_winter). Pass your own lists to `mix_cast_v23` for other songs.
+# (t0_s, t1_s, extra_gain_db, eq_2k5_cut_db): post-chorus male solo hand-offs, tuned against the
+# original's measured chorus->solo step (C1 ~0.4 dB, C2 ~0.1-0.5 dB) and R2-05 ("sounds strained").
+TOKYO_WINTER_HANDOFF_RULES: list[tuple[float, float, float, float]] = [
+    (68.0, 75.6, +0.8, 0.0),
+    (156.0, 163.5, +0.6, -1.6),
+]
+# Firm up a soft first syllable (R2-04: 4:02 first `YEAH`, first 0.36 s).
+TOKYO_WINTER_ONSET_BOOST: dict[str, float] = {"YEAH_YEAH_YEAH": 1.8}
+
 BASE_PAN = {
     "honoka": -0.22,
     "kotori": 0.0,
@@ -397,9 +407,17 @@ def mix_cast_v23(
     ref_voc: np.ndarray,
     vocal_bgm_target_db: float = -3.10,
     char_trim_db: dict[str, float] | None = None,
+    handoff_rules: list[tuple[float, float, float, float]] | None = None,
+    onset_boost: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, float, float]:
-    """Render full-cast stereo master with K-weighted contour leveling & decoupled backing sub-bus."""
+    """Render full-cast stereo master with K-weighted contour leveling & decoupled backing sub-bus.
+
+    `handoff_rules`: (t0_s, t1_s, extra_gain_db, eq_2k5_cut_db) for male solo clips after a chorus
+    (song-specific; defaults to the tokyo_winter preset). `onset_boost`: {label_substring: dB} applied
+    to the first 0.36 s of matching lead clips."""
     trims = char_trim_db or DEFAULT_CHAR_TRIM_DB
+    rules = TOKYO_WINTER_HANDOFF_RULES if handoff_rules is None else handoff_rules
+    boosts = TOKYO_WINTER_ONSET_BOOST if onset_boost is None else onset_boost
     L_bgm = len(bgm_raw)
     bgm_kw_r = _arms(kw_filter_1d(bgm_raw.mean(1)))
     target_kw = bgm_kw_r * (10 ** (-5.2 / 20.0))
@@ -411,16 +429,18 @@ def mix_cast_v23(
     def group_same_phrase(vc_sorted: list[dict]) -> list[list[dict]]:
         groups: list[list[dict]] = []
         for c in vc_sorted:
-            if (
-                groups
-                and role_tag(c["label"]) == role_tag(groups[-1][-1]["label"])
-                and ("合いの手" in c["label"]) == ("合いの手" in groups[-1][-1]["label"])
-                and (int(c["dst_start"]) - int(groups[-1][-1]["dst_end"])) < int(0.24 * SR)
-                and (int(c["dst_end"]) - int(groups[-1][0]["dst_start"])) < int(4.8 * SR)
-            ):
-                groups[-1].append(c)
-            else:
-                groups.append([c])
+            if groups:
+                p = groups[-1][-1]
+                rt_c, rt_p = role_tag(c["label"]), role_tag(p["label"])
+                same_sentence = (c["label"] == p["label"]) or (bool(c.get("phrase_group")) and c.get("phrase_group") == p.get("phrase_group"))
+                if (
+                    same_sentence
+                    and (int(c["dst_start"]) - int(p["dst_end"])) < int(0.24 * SR)
+                    and (int(c["dst_end"]) - int(groups[-1][0]["dst_start"])) < int(4.8 * SR)
+                ):
+                    groups[-1].append(c)
+                    continue
+            groups.append([c])
         return groups
 
     ref_kw_full = kw_filter_1d(ref_voc)
@@ -478,19 +498,21 @@ def mix_cast_v23(
 
                 t_mid = 0.5 * (s0 + s1) / SR
                 if vk in ("otoya", "cecil", "camus"):
-                    if 68.0 <= t_mid <= 75.6:
-                        g_db += 0.8
-                    elif 156.0 <= t_mid <= 163.5:
-                        # R2-05: avoid double-boosting C2 belted solos on top of contour_db & soften 2.5kHz bite
-                        seg = _peaking(seg[:, None], 2500.0, -1.6, Q=0.85)[:, 0]
+                    for r0, r1, r_gain, r_eq in rules:
+                        if r0 <= t_mid <= r1:
+                            g_db += r_gain
+                            if r_eq:
+                                seg = _peaking(seg[:, None], 2500.0, r_eq, Q=0.85)[:, 0]
+                            break
 
                 if "合いの手" in c["label"]:
                     back_buf[s0:s1] += seg * (10.0 ** ((g_db - 4.2) / 20.0))
                 else:
-                    if "YEAH_YEAH_YEAH" in c["label"]:
+                    b_db = next((v for k, v in boosts.items() if k in c["label"]), 0.0)
+                    if b_db:
                         n_a1, n_a2 = min(len(seg), int(0.36 * SR)), min(len(seg), int(0.50 * SR))
                         env_y = np.ones(len(seg), dtype=np.float32)
-                        g_y = 10.0 ** (1.8 / 20.0)
+                        g_y = 10.0 ** (b_db / 20.0)
                         env_y[:n_a1] = g_y
                         if n_a2 > n_a1:
                             env_y[n_a1:n_a2] = np.linspace(g_y, 1.0, n_a2 - n_a1, dtype=np.float32)
