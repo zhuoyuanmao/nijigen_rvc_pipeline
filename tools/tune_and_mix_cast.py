@@ -405,25 +405,51 @@ def mix_cast_v23(
     target_kw = bgm_kw_r * (10 ** (-5.2 / 20.0))
     target_kw_db = 20.0 * np.log10(target_kw)
 
+    def role_tag(lbl: str) -> str:
+        return lbl.split(":", 1)[0].strip() if ":" in lbl else lbl[:6]
+
+    def group_same_phrase(vc_sorted: list[dict]) -> list[list[dict]]:
+        groups: list[list[dict]] = []
+        for c in vc_sorted:
+            if (
+                groups
+                and role_tag(c["label"]) == role_tag(groups[-1][-1]["label"])
+                and ("合いの手" in c["label"]) == ("合いの手" in groups[-1][-1]["label"])
+                and (int(c["dst_start"]) - int(groups[-1][-1]["dst_end"])) < int(0.24 * SR)
+                and (int(c["dst_end"]) - int(groups[-1][0]["dst_start"])) < int(4.8 * SR)
+            ):
+                groups[-1].append(c)
+            else:
+                groups.append([c])
+        return groups
+
     ref_kw_full = kw_filter_1d(ref_voc)
     lead_clips = [c for c in clips if "合いの手" not in c["label"]]
+    lead_groups: list[list[dict]] = []
+    for _vk in ("honoka", "kotori", "umi", "otoya", "cecil", "camus"):
+        lead_groups.extend(group_same_phrase(sorted([c for c in lead_clips if c["voice"] == _vk], key=lambda x: x["dst_start"])))
 
-    def n_conc(c: dict) -> int:
-        mid = (c["dst_start"] + c["dst_end"]) // 2
-        return len({d["voice"] for d in lead_clips if d["dst_start"] <= mid < d["dst_end"]})
+    def n_conc_grp(g: list[dict]) -> int:
+        mid = (int(g[0]["dst_start"]) + int(g[-1]["dst_end"])) // 2
+        return max(1, len({d["voice"] for d in lead_clips if int(d["dst_start"]) - int(0.08 * SR) <= mid < int(d["dst_end"]) + int(0.08 * SR)}))
 
-    def ref_lvl(c: dict) -> float | None:
-        seg = ref_kw_full[c["dst_start"] : c["dst_end"]]
+    def ref_lvl_span(gs0: int, gs1: int) -> float | None:
+        seg = ref_kw_full[gs0:gs1]
         act = seg[np.abs(seg) > np.max(np.abs(seg)) * 0.06] if len(seg) else seg
         return 20.0 * np.log10(float(np.sqrt(np.mean(act ** 2))) + 1e-12) if len(act) > int(0.05 * SR) else None
 
-    lv_map = {id(c): (n_conc(c), ref_lvl(c)) for c in lead_clips}
+    lv_map = {id(g[0]): (n_conc_grp(g), ref_lvl_span(int(g[0]["dst_start"]), int(g[-1]["dst_end"])), g) for g in lead_groups}
     med_by_n: dict[int, list[float]] = {}
-    for nc, lv in lv_map.values():
+    for nc, lv, _ in lv_map.values():
         if lv is not None:
             med_by_n.setdefault(nc, []).append(lv)
     med_n = {k: float(np.median(v)) for k, v in med_by_n.items()}
-    contour_db = {k: float(np.clip(0.6 * (lv - med_n[nc]), -4.0, 4.0)) for k, (nc, lv) in lv_map.items() if lv is not None}
+    contour_db: dict[int, float] = {}
+    for nc, lv, g in lv_map.values():
+        if lv is not None:
+            cdb = float(np.clip(0.6 * (lv - med_n[nc]), -4.0, 4.0))
+            for c_item in g:
+                contour_db[id(c_item)] = cdb
 
     vp_lead: dict[str, np.ndarray] = {}
     vp_back: dict[str, np.ndarray] = {}
@@ -437,34 +463,39 @@ def mix_cast_v23(
 
         lead_buf = np.zeros(L_bgm, dtype=np.float32)
         back_buf = np.zeros(L_bgm, dtype=np.float32)
-        for c in sorted([x for x in clips if x["voice"] == vk], key=lambda x: x["dst_start"]):
-            s0, s1 = int(c["dst_start"]), int(c["dst_end"])
-            seg = y_mono[s0:s1].copy()
-            seg_kw = kw_filter_1d(seg)
+        v_groups = group_same_phrase(sorted([x for x in clips if x["voice"] == vk], key=lambda x: x["dst_start"]))
+        for grp in v_groups:
+            grp_cat = np.concatenate([y_mono[int(c["dst_start"]) : int(c["dst_end"])] for c in grp]) if grp else np.zeros(1, dtype=np.float32)
+            seg_kw = kw_filter_1d(grp_cat)
             act = seg_kw[np.abs(seg_kw) > np.max(np.abs(seg_kw)) * 0.06] if len(seg_kw) else seg_kw
-            g_db = float(np.clip(target_kw_db - 20.0 * np.log10(float(np.sqrt(np.mean(act ** 2))) + 1e-12), -9.0, 10.0)) if len(act) >= int(0.05 * SR) else 0.0
-            g_db += trims[vk] + contour_db.get(id(c), 0.0)
+            base_g_db = float(np.clip(target_kw_db - 20.0 * np.log10(float(np.sqrt(np.mean(act ** 2))) + 1e-12), -9.0, 10.0)) if len(act) >= int(0.05 * SR) else 0.0
+            base_g_db += trims[vk] + contour_db.get(id(grp[0]), 0.0)
 
-            t_mid = 0.5 * (s0 + s1) / SR
-            if vk in ("otoya", "cecil", "camus"):
-                if 68.0 <= t_mid <= 75.6:
-                    g_db += 0.8
-                elif 156.0 <= t_mid <= 163.5:
-                    # R2-05: avoid double-boosting C2 belted solos on top of contour_db & soften 2.5kHz bite
-                    seg = _peaking(seg[:, None], 2500.0, -1.6, Q=0.85)[:, 0]
+            for c in grp:
+                s0, s1 = int(c["dst_start"]), int(c["dst_end"])
+                seg = y_mono[s0:s1].copy()
+                g_db = base_g_db
 
-            if "合いの手" in c["label"]:
-                back_buf[s0:s1] += seg * (10.0 ** ((g_db - 4.2) / 20.0))
-            else:
-                if "YEAH_YEAH_YEAH" in c["label"]:
-                    n_a1, n_a2 = min(len(seg), int(0.36 * SR)), min(len(seg), int(0.50 * SR))
-                    env_y = np.ones(len(seg), dtype=np.float32)
-                    g_y = 10.0 ** (2.4 / 20.0)
-                    env_y[:n_a1] = g_y
-                    if n_a2 > n_a1:
-                        env_y[n_a1:n_a2] = np.linspace(g_y, 1.0, n_a2 - n_a1, dtype=np.float32)
-                    seg = seg * env_y
-                lead_buf[s0:s1] += seg * (10.0 ** (g_db / 20.0))
+                t_mid = 0.5 * (s0 + s1) / SR
+                if vk in ("otoya", "cecil", "camus"):
+                    if 68.0 <= t_mid <= 75.6:
+                        g_db += 0.8
+                    elif 156.0 <= t_mid <= 163.5:
+                        # R2-05: avoid double-boosting C2 belted solos on top of contour_db & soften 2.5kHz bite
+                        seg = _peaking(seg[:, None], 2500.0, -1.6, Q=0.85)[:, 0]
+
+                if "合いの手" in c["label"]:
+                    back_buf[s0:s1] += seg * (10.0 ** ((g_db - 4.2) / 20.0))
+                else:
+                    if "YEAH_YEAH_YEAH" in c["label"]:
+                        n_a1, n_a2 = min(len(seg), int(0.36 * SR)), min(len(seg), int(0.50 * SR))
+                        env_y = np.ones(len(seg), dtype=np.float32)
+                        g_y = 10.0 ** (1.8 / 20.0)
+                        env_y[:n_a1] = g_y
+                        if n_a2 > n_a1:
+                            env_y[n_a1:n_a2] = np.linspace(g_y, 1.0, n_a2 - n_a1, dtype=np.float32)
+                        seg = seg * env_y
+                    lead_buf[s0:s1] += seg * (10.0 ** (g_db / 20.0))
 
         def finish_chain(buf_1d: np.ndarray, do_lvl: bool) -> np.ndarray:
             st = np.repeat(buf_1d[:, None], 2, axis=1)

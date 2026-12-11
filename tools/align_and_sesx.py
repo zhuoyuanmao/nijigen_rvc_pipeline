@@ -368,11 +368,15 @@ def refine_plan_clips(
                 out[c["dst_start"] : c["dst_start"] + len(seg)] += seg[: max(0, L_bgm - c["dst_start"])]
         return out
 
-    anchors = {"umi": render_voice("umi"), "otoya": render_voice("otoya")}
+    rendered_all = {v: render_voice(v) for v in ("umi", "honoka", "kotori", "otoya", "cecil", "camus")}
+    duet_partner_f = {"otoya": "honoka", "cecil": "kotori", "camus": "umi"}
     nxt = []
     for c in cur:
         vk = c["voice"]
         is_f = vk in FEM_VOICES
+        if "合いの手" in c["label"] or (c["dst_end"] - c["dst_start"]) < int(1.1 * SR):
+            nxt.append(c)
+            continue
         anc = "umi" if is_f else "otoya"
         grp = [
             d
@@ -380,10 +384,24 @@ def refine_plan_clips(
             if d["voice"] == anc
             and min(c["dst_end"], d["dst_end"]) - max(c["dst_start"], d["dst_start"]) > 0.5 * (c["dst_end"] - c["dst_start"])
         ]
-        if vk == anc or not grp or "合いの手" in c["label"] or (c["dst_end"] - c["dst_start"]) < int(1.5 * SR):
-            nxt.append(c)
+        if vk != anc and grp and (c["dst_end"] - c["dst_start"]) >= int(1.5 * SR):
+            nxt.extend(refine_clip(c, conf_cache, rendered_all[anc], not is_f, 0.08, 30.0, False))
             continue
-        nxt.extend(refine_clip(c, conf_cache, anchors[anc], not is_f, 0.08, 30.0, False))
+        # v2.5 (R3-01 / R3-02): For 2-voice spoken/sung duets (`合`) where neither umi nor otoya is the
+        # active anchor (e.g. `kotori + cecil`), lock the male duet voice to its female duet partner
+        # across verified >= 30 ms consonant/glottal silences (>= 20 ms shift threshold)!
+        p_fem = duet_partner_f.get(vk)
+        if p_fem and "合" in c["label"]:
+            p_grp = [
+                d
+                for d in cur
+                if d["voice"] == p_fem
+                and min(c["dst_end"], d["dst_end"]) - max(c["dst_start"], d["dst_start"]) > 0.4 * (c["dst_end"] - c["dst_start"])
+            ]
+            if p_grp:
+                nxt.extend(refine_clip(c, conf_cache, rendered_all[p_fem], True, 0.03, 20.0, False))
+                continue
+        nxt.append(c)
     resolve_same_voice_overlaps(nxt)
     return nxt
 
